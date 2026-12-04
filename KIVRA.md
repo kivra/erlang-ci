@@ -8,7 +8,8 @@ Fork of Taure/erlang-ci. Kivra's GitHub Actions allowlist does not include Taure
 - `.github/workflows/ci.yml`: every self reference is `kivra/erlang-ci[/x]@<full sha> # kivra-pin`, so what runs is fixed. Upstream uses a floating `@main`.
 - `scripts/pin-self-refs.sh`, `scripts/check-self-refs.sh`: rewrite and check those pins.
 - `.github/CODEOWNERS`: `@kivra/product-platform`.
-- Not allowed, keep off: `enable-dependency-submission` (erlef/rebar3-dependency-submission). Mutation testing stays off in CI: run it locally.
+- `ci.yml`: the dependency-submission job is removed (erlef/rebar3-dependency-submission is not on the org allowlist, and one disallowed action fails the whole workflow at startup); the input is kept and ignored.
+- Mutation testing stays off in CI: run it locally.
 
 ## Calling it
 

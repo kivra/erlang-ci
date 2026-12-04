@@ -116,7 +116,7 @@ on:
         required: false
         default: false
       enable-dependency-submission:
-        description: 'Submit dependencies to GitHub Dependency Graph'
+        description: 'Ignored in the Kivra copy: erlef/rebar3-dependency-submission is not on the org allowlist'
         type: boolean
         required: false
         default: false
@@ -652,19 +652,6 @@ jobs:
           scan: ${{ inputs.enable-sbom-scan && 'true' || 'false' }}
           github-token: ${{ github.token }}
           upload: ${{ github.event_name == 'push' && 'true' || 'false' }}
-
-  dependency-submission:
-    name: Dependency Submission
-    needs: compile
-    if: ${{ inputs.enable-dependency-submission && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    permissions:
-      contents: write
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          persist-credentials: false
-      - uses: erlef/rebar3-dependency-submission@c1870bc7ba79a756cb0bc9749256685e612b737c # main
 
   mutate:
     name: Mutation Testing
