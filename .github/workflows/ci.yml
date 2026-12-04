@@ -235,7 +235,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         id: setup
         with:
           otp-version: ${{ inputs.otp-version }}
@@ -304,7 +304,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
@@ -324,14 +324,14 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
           version-file: ${{ inputs.version-file }}
           version-type: ${{ inputs.version-type }}
           ssh-key: ${{ secrets.ssh-key }}
-      - uses: kivra/erlang-ci/dialyzer@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci/dialyzer@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
 
@@ -348,14 +348,14 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
           version-file: ${{ inputs.version-file }}
           version-type: ${{ inputs.version-type }}
           ssh-key: ${{ secrets.ssh-key }}
-      - uses: kivra/erlang-ci/elp@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci/elp@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         id: elp
         with:
           version: ${{ inputs.elp-version }}
@@ -388,14 +388,14 @@ jobs:
         run: |
           git fetch --no-tags origin \
             "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
-      - uses: kivra/erlang-ci@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
           version-file: ${{ inputs.version-file }}
           version-type: ${{ inputs.version-type }}
           ssh-key: ${{ secrets.ssh-key }}
-      - uses: kivra/erlang-ci/elp@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci/elp@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         id: elp
         with:
           version: ${{ inputs.elp-version }}
@@ -422,7 +422,7 @@ jobs:
         run: |
           git fetch --no-tags origin \
             "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
-      - uses: kivra/erlang-ci/suppressions@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci/suppressions@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           base-ref: origin/${{ github.base_ref }}
 
@@ -441,14 +441,14 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
           version-file: ${{ inputs.version-file }}
           version-type: ${{ inputs.version-type }}
           ssh-key: ${{ secrets.ssh-key }}
-      - uses: kivra/erlang-ci/audit@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci/audit@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         id: audit
         with:
           level: ${{ inputs.audit-level }}
@@ -472,7 +472,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           otp-version: ${{ matrix.otp }}
           rebar3-version: ${{ inputs.rebar3-version }}
@@ -517,7 +517,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           otp-version: ${{ matrix.otp }}
           rebar3-version: ${{ inputs.rebar3-version }}
@@ -560,7 +560,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
@@ -639,14 +639,14 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
           version-file: ${{ inputs.version-file }}
           version-type: ${{ inputs.version-type }}
           ssh-key: ${{ secrets.ssh-key }}
-      - uses: kivra/erlang-ci/sbom@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci/sbom@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         id: sbom
         with:
           scan: ${{ inputs.enable-sbom-scan && 'true' || 'false' }}
@@ -667,7 +667,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: kivra/erlang-ci@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
@@ -684,7 +684,7 @@ jobs:
         env:
           PRE_TEST_COMMAND: ${{ inputs.pre-test-command }}
         run: eval "$PRE_TEST_COMMAND"
-      - uses: kivra/erlang-ci/mutate@e401de116076178a8d0d1a9f4aeadc0cd06faeb7 # kivra-pin
+      - uses: kivra/erlang-ci/mutate@699a42e1c16171e947f5761495dad90297be1aaf # kivra-pin
         id: mutate
         with:
           min-score: ${{ inputs.mutate-min-score }}
@@ -704,7 +704,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           repository: kivra/erlang-ci
-          ref: e401de116076178a8d0d1a9f4aeadc0cd06faeb7
+          ref: 699a42e1c16171e947f5761495dad90297be1aaf
           sparse-checkout: scripts
           persist-credentials: false
       - name: Post summary comment
