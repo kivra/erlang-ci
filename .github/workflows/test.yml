@@ -31,6 +31,8 @@ jobs:
         run: bash scripts/eqwalize-scope.test.sh
       - name: Run hex-publish workflow tests
         run: bash scripts/hex-publish-workflow.test.sh
+      - name: Check self references are pinned
+        run: bash scripts/check-self-refs.sh
 
   lint:
     name: Lint Workflows
