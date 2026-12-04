@@ -9,6 +9,8 @@ Fork of Taure/erlang-ci. Kivra's GitHub Actions allowlist does not include Taure
 - `scripts/pin-self-refs.sh`, `scripts/check-self-refs.sh`: rewrite and check those pins.
 - `.github/CODEOWNERS`: `@kivra/product-platform`.
 - `ci.yml`: the dependency-submission job is removed (erlef/rebar3-dependency-submission is not on the org allowlist, and one disallowed action fails the whole workflow at startup); the input is kept and ignored.
+- `ci.yml`: the summary job is removed. A job asking for `pull-requests: write` makes GitHub fail every caller that grants only `contents: read` at startup with 0 jobs, even when `enable-summary` is false. `enable-summary` is kept and ignored.
+- `ci.yml`: the suppression guard checkout keeps credentials, so its `git fetch origin <base>` works in private repos (upstream fails with `could not read Username`).
 - Mutation testing stays off in CI: run it locally.
 
 ## Calling it

@@ -188,7 +188,7 @@ on:
 
       # Summary
       enable-summary:
-        description: 'Post a status summary comment on PRs'
+        description: 'Ignored in the Kivra copy: the summary job is removed (it needs pull-requests: write from every caller)'
         type: boolean
         required: false
         default: true
@@ -411,7 +411,7 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          persist-credentials: false
+          persist-credentials: true
           fetch-depth: 0
       - name: Fetch base ref
         # actions/checkout fetches the history of the PR ref; it does not create
@@ -692,67 +692,3 @@ jobs:
           diff: ${{ inputs.mutate-diff && 'true' || 'false' }}
           diff-base: ${{ inputs.mutate-diff && github.base_ref && format('origin/{0}', github.base_ref) || '' }}
           args: ${{ inputs.mutate-args }}
-
-  summary:
-    name: Summary
-    if: ${{ always() && inputs.enable-summary && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-    needs: [audit, sbom, coverage, mutate, elp-lint, elp-eqwalize]
-    permissions:
-      pull-requests: write
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          repository: kivra/erlang-ci
-          ref: 699a42e1c16171e947f5761495dad90297be1aaf
-          sparse-checkout: scripts
-          persist-credentials: false
-      - name: Post summary comment
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
-        env:
-          AUDIT_JSON: ${{ needs.audit.outputs.json }}
-          SBOM_JSON: ${{ needs.sbom.outputs.scan-json }}
-          IGNORED_JSON: ${{ needs.sbom.outputs.ignored-json }}
-          COVERAGE_JSON: ${{ needs.coverage.outputs.json }}
-          MUTATE_JSON: ${{ needs.mutate.outputs.json }}
-          ELP_LINT_JSON: ${{ needs.elp-lint.outputs.json }}
-          ELP_EQWALIZE_JSON: ${{ needs.elp-eqwalize.outputs.json }}
-        with:
-          script: |
-            const { renderSummary } = require('./scripts/ci-summary');
-            const body = renderSummary({
-              audit: process.env.AUDIT_JSON,
-              sbom: process.env.SBOM_JSON,
-              ignored: process.env.IGNORED_JSON,
-              coverage: process.env.COVERAGE_JSON,
-              mutate: process.env.MUTATE_JSON,
-              elpLint: process.env.ELP_LINT_JSON,
-              elpEqwalize: process.env.ELP_EQWALIZE_JSON,
-            });
-            if (!body) return;
-
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-            });
-
-            const existing = comments.find(c =>
-              c.body && c.body.includes('<!-- erlang-ci-summary -->')
-            );
-
-            if (existing) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: existing.id,
-                body,
-              });
-            } else {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body,
-              });
-            }
