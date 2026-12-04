@@ -3,5 +3,11 @@ rules:
     config:
       policies:
         kivra/erlang-ci: ref-pin
+        kivra/erlang-ci/dialyzer: ref-pin
+        kivra/erlang-ci/elp: ref-pin
+        kivra/erlang-ci/audit: ref-pin
+        kivra/erlang-ci/sbom: ref-pin
+        kivra/erlang-ci/mutate: ref-pin
+        kivra/erlang-ci/suppressions: ref-pin
   secrets-outside-env:
     disable: true

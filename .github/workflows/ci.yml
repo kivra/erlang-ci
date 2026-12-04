@@ -12,9 +12,6 @@ on:
       hex-api-key:
         description: 'Hex.pm API key for accessing private packages'
         required: false
-      docker-registry-password:
-        description: 'Password/key for docker login before pulling extra-services-compose images'
-        required: false
     inputs:
       otp-version:
         description: 'Erlang/OTP version (e.g. "28.0"). Ignored if version-file is set.'
@@ -37,7 +34,7 @@ on:
         required: false
         default: ''
       otp-matrix:
-        description: 'JSON array of OTP versions for matrix testing (e.g. ''["27","28"]''). Tests run on all, dialyzer on latest only.'
+        description: 'JSON array of OTP versions for matrix testing (e.g. ''["27","28"]''). Tests run on all, dialyzer on latest only. When empty, tests run on version-file if set, else otp-version.'
         type: string
         required: false
         default: ''
@@ -98,6 +95,11 @@ on:
         type: string
         required: false
         default: 'low'
+      audit-ignores:
+        description: 'Whitespace- or comma-separated GHSA IDs to skip (no-patch advisories that do not apply to this project). Document each in SECURITY.md.'
+        type: string
+        required: false
+        default: ''
       enable-coverage:
         description: 'Enable code coverage (--cover flag + covertool)'
         type: boolean
@@ -109,12 +111,12 @@ on:
         required: false
         default: false
       enable-sbom-scan:
-        description: 'Scan SBOM for vulnerabilities using Grype (requires enable-sbom)'
+        description: 'Scan SBOM for vulnerabilities using Trivy (requires enable-sbom)'
         type: boolean
         required: false
         default: false
       enable-dependency-submission:
-        description: 'Submit dependencies to GitHub Dependency Graph'
+        description: 'Ignored in the Kivra copy: erlef/rebar3-dependency-submission is not on the org allowlist'
         type: boolean
         required: false
         default: false
@@ -144,9 +146,49 @@ on:
         required: false
         default: ''
 
+      # ELP (Erlang Language Platform)
+      enable-elp-lint:
+        description: 'Run ELP lint checks'
+        type: boolean
+        required: false
+        default: false
+      enable-elp-eqwalize:
+        description: 'Run ELP eqwalize type checking'
+        type: boolean
+        required: false
+        default: false
+      elp-eqwalize-scope:
+        # 'diff' exists so a repo with a backlog can gate new code today instead
+        # of after a cleanup. With the job off entirely a tree drifts: asobi went
+        # from 312 to 391 errors in twelve days while nothing was checking.
+        description: >-
+          'all' fails on any eqwalize error; 'diff' fails only on errors in
+          modules the pull request touched.
+        type: string
+        required: false
+        default: 'all'
+      enable-suppression-guard:
+        # Scoped to lines the diff ADDS, so turning this on cannot break a repo
+        # that already carries suppressions - it only stops new ones landing.
+        description: 'Fail a PR that adds eqwalizer:fixme or -dialyzer(nowarn_...)'
+        type: boolean
+        required: false
+        default: true
+      elp-version:
+        # Must track the default in elp/action.yml. This one wins: the jobs
+        # below pass `version: ${{ inputs.elp-version }}` unconditionally, so
+        # the action's own default is never reached from here and a mismatch
+        # silently pins every consumer to whatever this says. 2026-08-10 is the
+        # first release carrying an OTP 29 binary; it ships no OTP 26 one, so a
+        # consumer still on 26 has to pass '2026-02-27'.
+        description: 'ELP release tag (e.g. "2026-08-10")'
+        type: string
+        required: false
+        default: '2026-08-10'
+
       # Summary
       enable-summary:
-        description: 'Post a status summary comment on PRs'
+        description: 'Ignored in the Kivra copy: the summary job is removed (it needs pull-requests: write from every caller)'
         type: boolean
         required: false
         default: true
@@ -177,16 +219,6 @@ on:
         type: string
         required: false
         default: ''
-      docker-registry:
-        description: 'Docker registry URL to authenticate with before pulling extra services'
-        type: string
-        required: false
-        default: ''
-      docker-registry-username:
-        description: 'Docker registry username'
-        type: string
-        required: false
-        default: ''
       extra-services-compose:
         description: 'Path to docker-compose.yml for additional services'
         type: string
@@ -203,7 +235,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@v1
+      - uses: kivra/erlang-ci@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         id: setup
         with:
           otp-version: ${{ inputs.otp-version }}
@@ -231,16 +263,28 @@ jobs:
           script: |
             const checks = [];
             const inputs = ${{ toJSON(inputs) }};
-            const mapping = [
+            const isPR = '${{ github.event_name }}' === 'pull_request';
+            const isPush = '${{ github.event_name }}' === 'push';
+
+            // PR-only checks (already validated before merge)
+            const prOnly = [
               { name: 'Format',        command: 'fmt --check',  key: 'enable-fmt' },
               { name: 'Xref',          command: 'xref',         key: 'enable-xref' },
               { name: 'Lint',          command: 'lint',         key: 'enable-lint' },
               { name: 'Hank',          command: 'hank',         key: 'enable-hank' },
               { name: 'Sheldon',       command: 'spellcheck',   key: 'enable-sheldon' },
+            ];
+
+            // Main-only checks (artifacts, publish)
+            const mainOnly = [
               { name: 'Documentation', command: 'ex_doc',       key: 'enable-ex-doc' },
             ];
-            for (const c of mapping) {
-              if (inputs[c.key]) checks.push(c);
+
+            for (const c of prOnly) {
+              if (inputs[c.key] && isPR) checks.push(c);
+            }
+            for (const c of mainOnly) {
+              if (inputs[c.key] && isPush) checks.push(c);
             }
             core.setOutput('has-checks', checks.length > 0 ? 'true' : 'false');
             return checks;
@@ -260,7 +304,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@v1
+      - uses: kivra/erlang-ci@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
@@ -272,7 +316,7 @@ jobs:
   dialyzer:
     name: Dialyzer
     needs: compile
-    if: ${{ inputs.enable-dialyzer }}
+    if: ${{ inputs.enable-dialyzer && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     env:
       HEX_API_KEY: ${{ secrets.hex-api-key }}
@@ -280,64 +324,135 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@v1
+      - uses: kivra/erlang-ci@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
           version-file: ${{ inputs.version-file }}
           version-type: ${{ inputs.version-type }}
           ssh-key: ${{ secrets.ssh-key }}
-      - name: Restore PLT cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: kivra/erlang-ci/dialyzer@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         with:
-          path: _build/default/*_plt*
-          key: erlang-ci-plt-${{ runner.os }}-otp-${{ inputs.otp-version }}-${{ hashFiles('rebar.lock') }}
-          restore-keys: |
-            erlang-ci-plt-${{ runner.os }}-otp-${{ inputs.otp-version }}-
-      - run: rebar3 dialyzer
+          otp-version: ${{ inputs.otp-version }}
+
+  elp-lint:
+    name: ELP Lint
+    needs: compile
+    if: ${{ inputs.enable-elp-lint && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    env:
+      HEX_API_KEY: ${{ secrets.hex-api-key }}
+    outputs:
+      json: ${{ steps.elp.outputs.lint-json }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: kivra/erlang-ci@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
+        with:
+          otp-version: ${{ inputs.otp-version }}
+          rebar3-version: ${{ inputs.rebar3-version }}
+          version-file: ${{ inputs.version-file }}
+          version-type: ${{ inputs.version-type }}
+          ssh-key: ${{ secrets.ssh-key }}
+      - uses: kivra/erlang-ci/elp@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
+        id: elp
+        with:
+          version: ${{ inputs.elp-version }}
+          mode: lint
+
+  elp-eqwalize:
+    name: ELP eqWAlize
+    needs: compile
+    if: ${{ inputs.enable-elp-eqwalize && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    env:
+      HEX_API_KEY: ${{ secrets.hex-api-key }}
+    outputs:
+      json: ${{ steps.elp.outputs.eqwalize-json }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          # eqwalize-scope: diff resolves the base ref with git; the default
+          # shallow checkout has no commit to resolve it against.
+          # Quoted deliberately. `cond && 0 || 1` yields 1, because 0 is
+          # falsy in a GitHub expression, so the unquoted form left the clone
+          # shallow and `base...HEAD` failed with "no merge base".
+          fetch-depth: ${{ inputs.elp-eqwalize-scope == 'diff' && '0' || '1' }}
+      - name: Fetch base ref
+        # See the suppression-guard job: checkout does not create origin/<base>.
+        if: ${{ inputs.elp-eqwalize-scope == 'diff' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin \
+            "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+      - uses: kivra/erlang-ci@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
+        with:
+          otp-version: ${{ inputs.otp-version }}
+          rebar3-version: ${{ inputs.rebar3-version }}
+          version-file: ${{ inputs.version-file }}
+          version-type: ${{ inputs.version-type }}
+          ssh-key: ${{ secrets.ssh-key }}
+      - uses: kivra/erlang-ci/elp@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
+        id: elp
+        with:
+          version: ${{ inputs.elp-version }}
+          mode: eqwalize
+          eqwalize-scope: ${{ inputs.elp-eqwalize-scope }}
+          base-ref: ${{ inputs.elp-eqwalize-scope == 'diff' && format('origin/{0}', github.base_ref) || '' }}
+
+  suppression-guard:
+    name: No New Suppressions
+    if: ${{ inputs.enable-suppression-guard && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+      - name: Fetch base ref
+        # actions/checkout fetches the history of the PR ref; it does not create
+        # a remote-tracking branch for the base, so `origin/<base>` is an
+        # unknown revision without this.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin \
+            "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+      - uses: kivra/erlang-ci/suppressions@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
+        with:
+          base-ref: origin/${{ github.base_ref }}
 
   audit:
     name: Audit
     needs: compile
     if: ${{ inputs.enable-audit }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       HEX_API_KEY: ${{ secrets.hex-api-key }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     outputs:
       json: ${{ steps.audit.outputs.json }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@v1
+      - uses: kivra/erlang-ci@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
           version-file: ${{ inputs.version-file }}
           version-type: ${{ inputs.version-type }}
           ssh-key: ${{ secrets.ssh-key }}
-      - name: Run audit
+      - uses: kivra/erlang-ci/audit@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         id: audit
-        env:
-          AUDIT_LEVEL: ${{ inputs.audit-level }}
-        run: |
-          output=$(rebar3 audit --format json --level "$AUDIT_LEVEL" 2>&1)
-          rc=$?
-          # When no vulns, rebar3_audit outputs human text regardless of format flag
-          # When vulns exist, JSON is written to stdout via io:put_chars
-          json_line=$(echo "$output" | grep '^\s*{' | head -1)
-          if [ -n "$json_line" ]; then
-            echo "json<<AUDIT_EOF" >> "$GITHUB_OUTPUT"
-            echo "$json_line" >> "$GITHUB_OUTPUT"
-            echo "AUDIT_EOF" >> "$GITHUB_OUTPUT"
-          else
-            # No JSON means no vulnerabilities — build a synthetic response
-            dep_count=$(echo "$output" | grep -oP '\d+ dependencies' | grep -oP '\d+' || echo "0")
-            echo "json<<AUDIT_EOF" >> "$GITHUB_OUTPUT"
-            echo "{\"vulnerabilities\":[],\"dependencies_scanned\":${dep_count}}" >> "$GITHUB_OUTPUT"
-            echo "AUDIT_EOF" >> "$GITHUB_OUTPUT"
-          fi
-          exit $rc
+        with:
+          level: ${{ inputs.audit-level }}
+          ignores: ${{ inputs.audit-ignores }}
 
   eunit:
     name: EUnit${{ matrix.otp && format(' (OTP {0})', matrix.otp) || '' }}
@@ -347,25 +462,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        otp: ${{ fromJSON(inputs.otp-matrix || format('["{0}"]', inputs.otp-version)) }}
+        # With a version-file and no otp-matrix the single leg is "", which
+        # hands the version-file to setup below instead of the otp-version
+        # default, so tests run on the same OTP as compile and dialyzer.
+        otp: ${{ fromJSON(inputs.otp-matrix || (inputs.version-file != '' && '[""]') || format('["{0}"]', inputs.otp-version)) }}
     env:
       HEX_API_KEY: ${{ secrets.hex-api-key }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@v1
+      - uses: kivra/erlang-ci@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         with:
           otp-version: ${{ matrix.otp }}
           rebar3-version: ${{ inputs.rebar3-version }}
+          version-file: ${{ matrix.otp == '' && inputs.version-file || '' }}
+          version-type: ${{ matrix.otp == '' && inputs.version-type || '' }}
           ssh-key: ${{ secrets.ssh-key }}
-      - name: Docker registry login
-        if: ${{ inputs.docker-registry != '' }}
-        env:
-          REGISTRY: ${{ inputs.docker-registry }}
-          USERNAME: ${{ inputs.docker-registry-username }}
-          PASSWORD: ${{ secrets.docker-registry-password }}
-        run: echo "$PASSWORD" | docker login -u "$USERNAME" --password-stdin "$REGISTRY"
       - name: Start extra services
         if: ${{ inputs.extra-services-compose != '' }}
         env:
@@ -379,10 +492,10 @@ jobs:
       - name: EUnit
         env:
           EUNIT_ARGS: ${{ inputs.eunit-args }}
-          COVER_FLAG: ${{ inputs.enable-coverage && '--cover' || '' }}
+          COVER_FLAG: ${{ inputs.enable-coverage && github.event_name == 'pull_request' && '--cover' || '' }}
         run: rebar3 eunit $EUNIT_ARGS $COVER_FLAG
       - name: Upload coverdata
-        if: ${{ inputs.enable-coverage }}
+        if: ${{ inputs.enable-coverage && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: coverdata-eunit-otp${{ matrix.otp }}
@@ -396,25 +509,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        otp: ${{ fromJSON(inputs.otp-matrix || format('["{0}"]', inputs.otp-version)) }}
+        # See the eunit matrix for the "" leg.
+        otp: ${{ fromJSON(inputs.otp-matrix || (inputs.version-file != '' && '[""]') || format('["{0}"]', inputs.otp-version)) }}
     env:
       HEX_API_KEY: ${{ secrets.hex-api-key }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@v1
+      - uses: kivra/erlang-ci@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         with:
           otp-version: ${{ matrix.otp }}
           rebar3-version: ${{ inputs.rebar3-version }}
+          version-file: ${{ matrix.otp == '' && inputs.version-file || '' }}
+          version-type: ${{ matrix.otp == '' && inputs.version-type || '' }}
           ssh-key: ${{ secrets.ssh-key }}
-      - name: Docker registry login
-        if: ${{ inputs.docker-registry != '' }}
-        env:
-          REGISTRY: ${{ inputs.docker-registry }}
-          USERNAME: ${{ inputs.docker-registry-username }}
-          PASSWORD: ${{ secrets.docker-registry-password }}
-        run: echo "$PASSWORD" | docker login -u "$USERNAME" --password-stdin "$REGISTRY"
       - name: Start extra services
         if: ${{ inputs.extra-services-compose != '' }}
         env:
@@ -429,10 +538,10 @@ jobs:
         env:
           CT_ARGS: ${{ inputs.ct-args }}
           CT_CONFIG: ${{ inputs.ct-config && format('--sys_config {0}', inputs.ct-config) || '' }}
-          COVER_FLAG: ${{ inputs.enable-coverage && '--cover' || '' }}
+          COVER_FLAG: ${{ inputs.enable-coverage && github.event_name == 'pull_request' && '--cover' || '' }}
         run: rebar3 ct $CT_ARGS $CT_CONFIG $COVER_FLAG
       - name: Upload coverdata
-        if: ${{ inputs.enable-coverage }}
+        if: ${{ inputs.enable-coverage && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: coverdata-ct-otp${{ matrix.otp }}
@@ -441,7 +550,7 @@ jobs:
   coverage:
     name: Coverage
     needs: [eunit, ct]
-    if: ${{ always() && inputs.enable-coverage }}
+    if: ${{ always() && inputs.enable-coverage && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     env:
       HEX_API_KEY: ${{ secrets.hex-api-key }}
@@ -451,7 +560,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@v1
+      - uses: kivra/erlang-ci@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
@@ -462,10 +571,32 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: coverdata-*
-          merge-multiple: true
-          path: _build/test/cover
+          path: _build/test/cover/legs
       - name: Compile and generate coverage report
         run: |
+          # Every OTP leg uploads the same file names, so each was downloaded
+          # into its own directory. covertool reads only eunit.coverdata and
+          # ct.coverdata, so merge each kind's legs into that one file; cover
+          # adds the counts, and the report covers every leg, not just one.
+          shopt -s nullglob
+          for kind in eunit ct; do
+            legs=(_build/test/cover/legs/coverdata-"$kind"-otp*/"$kind".coverdata)
+            [ "${#legs[@]}" -gt 0 ] || continue
+            echo "Merging ${#legs[@]} $kind leg(s): ${legs[*]}"
+            erl -noshell -eval '
+              [Out | Legs] = init:get_plain_arguments(),
+              try
+                {ok, _} = cover:start(),
+                [ok = cover:import(Leg) || Leg <- Legs],
+                ok = cover:export(Out),
+                halt(0)
+              catch
+                Class:Reason ->
+                  io:format(standard_error, "coverdata merge failed: ~p:~p~n", [Class, Reason]),
+                  halt(1)
+              end.' -extra "_build/test/cover/$kind.coverdata" "${legs[@]}"
+          done
+          shopt -u nullglob
           rebar3 as test compile
           echo "Coverdata files:"
           ls -la _build/test/cover/*.coverdata 2>/dev/null || echo "No coverdata files found"
@@ -502,107 +633,33 @@ jobs:
     env:
       HEX_API_KEY: ${{ secrets.hex-api-key }}
     outputs:
-      scan-json: ${{ steps.scan-extract.outputs.json }}
-      ignored-json: ${{ steps.trivyignore.outputs.json }}
+      scan-json: ${{ steps.sbom.outputs.scan-json }}
+      ignored-json: ${{ steps.sbom.outputs.ignored-json }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - uses: kivra/erlang-ci@v1
+      - uses: kivra/erlang-ci@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
           version-file: ${{ inputs.version-file }}
           version-type: ${{ inputs.version-type }}
           ssh-key: ${{ secrets.ssh-key }}
-      - name: Generate SBOM
-        run: rebar3 sbom --output bom.xml --force
-      - name: Generate .trivyignore from OTP advisories
-        if: ${{ inputs.enable-sbom-scan }}
-        id: trivyignore
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -sL https://raw.githubusercontent.com/kivra/erlang-ci/v1/scripts/generate-trivyignore.sh | bash
-          if [ -f .trivyignore ]; then
-            # Extract ignored CVEs as JSON for the summary comment
-            ignored=$(grep -v '^#' .trivyignore | grep -v '^\s*$' | \
-              sed 's/ # /\t/' | \
-              jq -Rc 'split("\t") | {id: .[0], reason: .[1]}' | \
-              jq -sc '{ignored: .}')
-            echo "json<<IGNORE_EOF" >> "$GITHUB_OUTPUT"
-            echo "$ignored" >> "$GITHUB_OUTPUT"
-            echo "IGNORE_EOF" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Scan SBOM for vulnerabilities
-        if: ${{ inputs.enable-sbom-scan }}
-        id: trivy
-        continue-on-error: true
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # master
+      - uses: kivra/erlang-ci/sbom@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
+        id: sbom
         with:
-          scan-type: sbom
-          scan-ref: bom.xml
-          format: json
-          output: trivy-results.json
-          severity: HIGH,CRITICAL
-          exit-code: '1'
-      - name: Extract and filter scan results
-        if: ${{ inputs.enable-sbom-scan }}
-        id: scan-extract
-        run: |
-          if [ ! -f trivy-results.json ]; then exit 0; fi
-
-          # Build list of ignored CVE IDs from .trivyignore
-          ignored_ids=""
-          if [ -f .trivyignore ]; then
-            ignored_ids=$(grep -v '^#' .trivyignore | grep -v '^\s*$' | awk '{print $1}' | jq -Rsc 'split("\n") | map(select(. != ""))')
-          else
-            ignored_ids='[]'
-          fi
-
-          # Extract all vulns, then filter out ignored ones for the "new" count
-          all_vulns=$(jq -c '{vulnerabilities: [.Results[]?.Vulnerabilities[]? | {id: .VulnerabilityID, severity: .Severity, package: .PkgName, version: .InstalledVersion, fixed_version: (.FixedVersion // ""), url: (.PrimaryURL // "")}]}' trivy-results.json)
-          new_vulns=$(echo "$all_vulns" | jq -c --argjson ignored "$ignored_ids" '{vulnerabilities: [.vulnerabilities[] | select(.id as $id | ($ignored | index($id)) | not)]}')
-
-          echo "json<<SCAN_EOF" >> "$GITHUB_OUTPUT"
-          echo "$new_vulns" >> "$GITHUB_OUTPUT"
-          echo "SCAN_EOF" >> "$GITHUB_OUTPUT"
-
-          # Count truly new vulnerabilities (not in ignore list)
-          new_count=$(echo "$new_vulns" | jq '.vulnerabilities | length')
-          echo "new-count=$new_count" >> "$GITHUB_OUTPUT"
-      - name: Upload SBOM
-        if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sbom
-          path: bom.xml
-      - name: Fail if new vulnerabilities found
-        if: ${{ steps.scan-extract.outputs.new-count > 0 }}
-        run: |
-          echo "Found ${{ steps.scan-extract.outputs.new-count }} vulnerabilities not in .trivyignore"
-          exit 1
-
-  dependency-submission:
-    name: Dependency Submission
-    needs: compile
-    if: ${{ inputs.enable-dependency-submission && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    permissions:
-      contents: write
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          persist-credentials: false
-      - uses: erlef/rebar3-dependency-submission@c1870bc7ba79a756cb0bc9749256685e612b737c # main
+          scan: ${{ inputs.enable-sbom-scan && 'true' || 'false' }}
+          github-token: ${{ github.token }}
+          upload: ${{ github.event_name == 'push' && 'true' || 'false' }}
 
   mutate:
     name: Mutation Testing
     needs: compile
-    if: ${{ inputs.enable-mutate }}
+    if: ${{ inputs.enable-mutate && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     outputs:
-      json: ${{ steps.extract.outputs.json }}
+      json: ${{ steps.mutate.outputs.json }}
     env:
       HEX_API_KEY: ${{ secrets.hex-api-key }}
     steps:
@@ -610,20 +667,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: kivra/erlang-ci@v1
+      - uses: kivra/erlang-ci@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         with:
           otp-version: ${{ inputs.otp-version }}
           rebar3-version: ${{ inputs.rebar3-version }}
           version-file: ${{ inputs.version-file }}
           version-type: ${{ inputs.version-type }}
           ssh-key: ${{ secrets.ssh-key }}
-      - name: Docker registry login
-        if: ${{ inputs.docker-registry != '' }}
-        env:
-          REGISTRY: ${{ inputs.docker-registry }}
-          USERNAME: ${{ inputs.docker-registry-username }}
-          PASSWORD: ${{ secrets.docker-registry-password }}
-        run: echo "$PASSWORD" | docker login -u "$USERNAME" --password-stdin "$REGISTRY"
       - name: Start extra services
         if: ${{ inputs.extra-services-compose != '' }}
         env:
@@ -634,114 +684,11 @@ jobs:
         env:
           PRE_TEST_COMMAND: ${{ inputs.pre-test-command }}
         run: eval "$PRE_TEST_COMMAND"
-      - name: Run mutation testing
+      - uses: kivra/erlang-ci/mutate@b83a907b9d47389d1cd68d72d93ec38271809eb3 # kivra-pin
         id: mutate
-        env:
-          MUTATE_MIN_SCORE: ${{ inputs.mutate-min-score }}
-          MUTATE_ARGS: ${{ inputs.mutate-args }}
-          MUTATE_FRAMEWORK: ${{ inputs.mutate-test-framework }}
-          DIFF_BASE: ${{ inputs.mutate-diff && github.base_ref && format('--diff origin/{0}', github.base_ref) || '' }}
-        run: |
-          set +e
-          args="--format json --test-framework $MUTATE_FRAMEWORK"
-          if [ -n "$MUTATE_MIN_SCORE" ]; then
-            score="$MUTATE_MIN_SCORE"
-            # rebar3_mutate expects a float — append .0 if no decimal point
-            case "$score" in
-              *.*) ;;
-              *) score="${score}.0" ;;
-            esac
-            args="$args --min-score $score"
-          fi
-          if [ -n "$DIFF_BASE" ]; then
-            args="$args $DIFF_BASE"
-          fi
-          if [ -n "$MUTATE_ARGS" ]; then
-            args="$args $MUTATE_ARGS"
-          fi
-          rebar3 mutate $args 2>&1 | tee mutate-output.txt
-          echo "exit-code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
-          set -e
-      - name: Extract mutation summary
-        if: ${{ always() && steps.mutate.outcome != 'cancelled' }}
-        id: extract
-        run: |
-          if [ ! -f mutate-output.txt ]; then exit 0; fi
-          json_line=$(grep '^{"overall_score' mutate-output.txt | head -1)
-          if [ -z "$json_line" ]; then exit 0; fi
-
-          summary=$(echo "$json_line" | jq -c '{
-            score: .overall_score,
-            total: .total_mutants,
-            killed: .total_killed,
-            survived: ([.modules[]? | .survived] | add // 0),
-            timed_out: ([.modules[]? | .timed_out] | add // 0),
-            compile_errors: ([.modules[]? | .compile_errors] | add // 0)
-          }')
-
-          echo "json<<MUTATE_EOF" >> "$GITHUB_OUTPUT"
-          echo "$summary" >> "$GITHUB_OUTPUT"
-          echo "MUTATE_EOF" >> "$GITHUB_OUTPUT"
-      - name: Check mutation testing result
-        if: ${{ always() && steps.mutate.outputs.exit-code }}
-        run: exit ${{ steps.mutate.outputs.exit-code }}
-
-  summary:
-    name: Summary
-    if: ${{ always() && inputs.enable-summary && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-    needs: [audit, sbom, coverage, mutate]
-    permissions:
-      pull-requests: write
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          repository: kivra/erlang-ci
-          ref: v1
-          sparse-checkout: scripts
-          persist-credentials: false
-      - name: Post summary comment
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
-        env:
-          AUDIT_JSON: ${{ needs.audit.outputs.json }}
-          SBOM_JSON: ${{ needs.sbom.outputs.scan-json }}
-          IGNORED_JSON: ${{ needs.sbom.outputs.ignored-json }}
-          COVERAGE_JSON: ${{ needs.coverage.outputs.json }}
-          MUTATE_JSON: ${{ needs.mutate.outputs.json }}
-        with:
-          script: |
-            const { renderSummary } = require('./scripts/ci-summary');
-            const body = renderSummary({
-              audit: process.env.AUDIT_JSON,
-              sbom: process.env.SBOM_JSON,
-              ignored: process.env.IGNORED_JSON,
-              coverage: process.env.COVERAGE_JSON,
-              mutate: process.env.MUTATE_JSON,
-            });
-            if (!body) return;
-
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-            });
-
-            const existing = comments.find(c =>
-              c.body && c.body.includes('<!-- erlang-ci-summary -->')
-            );
-
-            if (existing) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: existing.id,
-                body,
-              });
-            } else {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body,
-              });
-            }
+          min-score: ${{ inputs.mutate-min-score }}
+          test-framework: ${{ inputs.mutate-test-framework }}
+          diff: ${{ inputs.mutate-diff && 'true' || 'false' }}
+          diff-base: ${{ inputs.mutate-diff && github.base_ref && format('origin/{0}', github.base_ref) || '' }}
+          args: ${{ inputs.mutate-args }}

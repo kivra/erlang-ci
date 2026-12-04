@@ -8,17 +8,22 @@ on:
         type: string
         required: false
         default: 'cliff.toml'
-      floating-major-tag:
-        description: 'Update floating major version tag (e.g. v1) to track latest release'
-        type: boolean
-        required: false
-        default: false
+    outputs:
+      tag:
+        description: 'Tag this run created. Empty when it created none.'
+        value: ${{ jobs.release.outputs.tag }}
+      released:
+        description: '"true" when this run created a tag and a GitHub release, otherwise "false"'
+        value: ${{ jobs.release.outputs.released }}
 
 jobs:
   release:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.create.outputs.tag }}
+      released: ${{ steps.create.outputs.released || 'false' }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -87,24 +92,21 @@ jobs:
           args: --unreleased --strip header --tag ${{ steps.resolve.outputs.next }}
 
       - name: Create tag and release
+        id: create
         if: steps.resolve.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHANGELOG: ${{ steps.changelog.outputs.content }}
           TAG: ${{ steps.resolve.outputs.next }}
         run: |
+          if git ls-remote --tags origin | grep -q "refs/tags/$TAG$"; then
+            echo "Tag $TAG already exists — skipping release"
+            exit 0
+          fi
           git tag "$TAG"
           git push origin "$TAG"
           gh release create "$TAG" \
             --title "$TAG" \
             --notes "$CHANGELOG"
-
-      - name: Update floating major tag
-        if: steps.resolve.outputs.skip == 'false' && inputs.floating-major-tag
-        env:
-          TAG: ${{ steps.resolve.outputs.next }}
-        run: |
-          MAJOR=$(echo "$TAG" | grep -oP '^v\d+')
-          echo "Updating floating tag $MAJOR -> $TAG"
-          git tag -f "$MAJOR" "$TAG"
-          git push origin "$MAJOR" --force
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "released=true" >> "$GITHUB_OUTPUT"
